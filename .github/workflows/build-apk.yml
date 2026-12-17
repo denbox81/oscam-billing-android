@@ -30,12 +30,10 @@ jobs:
           SDKMANAGER=$(find /usr/local/lib/android/sdk -name sdkmanager | head -n 1)
           echo "Using sdkmanager at: $SDKMANAGER"
           yes | "$SDKMANAGER" --sdk_root=$ANDROID_HOME --licenses || true
-          "$SDKMANAGER" --sdk_root=$ANDROID_HOME "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          "$SDKMANAGER" --sdk_root=$ANDROID_HOME "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Build debug APK
-        run: |
-          chmod +x gradlew || true
-          ./gradlew assembleDebug
+        run: gradle assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
