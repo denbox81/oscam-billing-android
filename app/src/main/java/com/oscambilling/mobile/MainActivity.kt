@@ -27,7 +27,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var prefs: SharedPreferences
 
     private val configUrl =
-        "https://raw.githubusercontent.com/denbox81/oscam-billing-android/main/config.json"
+        "https://cdn.jsdelivr.net/gh/denbox81/oscam-billing-android@main/config.json"
 
     private val defaultHomeUrl = "http://45.12.214.115:998/login.php"
     private val defaultHost = "45.12.214.115"
