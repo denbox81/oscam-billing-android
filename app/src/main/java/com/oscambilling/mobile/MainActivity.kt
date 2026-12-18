@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -33,6 +34,8 @@ class MainActivity : ComponentActivity() {
 
     private var homeUrl: String = defaultHomeUrl
     private var panelHost: String = defaultHost
+    private var savedLogin: String = ""
+    private var savedPass: String = ""
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -41,9 +44,14 @@ class MainActivity : ComponentActivity() {
         prefs = getSharedPreferences("oscam_prefs", MODE_PRIVATE)
         homeUrl = prefs.getString("homeUrl", defaultHomeUrl) ?: defaultHomeUrl
         panelHost = prefs.getString("panelHost", defaultHost) ?: defaultHost
+        savedLogin = prefs.getString("savedLogin", "") ?: ""
+        savedPass = prefs.getString("savedPass", "") ?: ""
 
         webView = WebView(this)
         setContentView(webView)
+
+        // Мост для сохранения логина/пароля из JavaScript
+        webView.addJavascriptInterface(this, "AndroidBridge")
 
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
@@ -80,9 +88,62 @@ class MainActivity : ComponentActivity() {
                     true
                 }
             }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                if (url != null && url.contains("login.php")) {
+                    view?.evaluateJavascript(getAutoFillJs(), null)
+                }
+                view?.evaluateJavascript(getSaveListenerJs(), null)
+            }
         }
 
         loadConfigAndStart(savedInstanceState)
+    }
+
+    private fun getAutoFillJs(): String {
+        if (savedLogin.isEmpty() || savedPass.isEmpty()) return "void(0);"
+        return """
+            (function() {
+                var u = document.querySelector('input[name="username"]');
+                var p = document.querySelector('input[name="password"]');
+                if (u && p) {
+                    u.value = '${escapeJs(savedLogin)}';
+                    p.value = '${escapeJs(savedPass)}';
+                    var btn = document.querySelector('button[type="submit"], input[type="submit"]');
+                    if (btn) {
+                        // btn.click(); // раскомментируйте, если нужен автоматический вход
+                    }
+                }
+            })();
+        """.trimIndent()
+    }
+
+    private fun getSaveListenerJs(): String {
+        return """
+            (function() {
+                var form = document.querySelector('form');
+                if (!form) return;
+                form.addEventListener('submit', function() {
+                    var u = document.querySelector('input[name="username"]');
+                    var p = document.querySelector('input[name="password"]');
+                    if (u && p) {
+                        AndroidBridge.saveCredentials(u.value, p.value);
+                    }
+                });
+            })();
+        """.trimIndent()
+    }
+
+    private fun escapeJs(s: String): String {
+        return s.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n")
+    }
+
+    @JavascriptInterface
+    fun saveCredentials(login: String, pass: String) {
+        savedLogin = login
+        savedPass = pass
+        prefs.edit().putString("savedLogin", login).putString("savedPass", pass).apply()
     }
 
     private fun loadConfigAndStart(savedInstanceState: Bundle?) {
@@ -90,7 +151,6 @@ class MainActivity : ComponentActivity() {
         val mainHandler = Handler(Looper.getMainLooper())
 
         executor.execute {
-            var fetched = false
             try {
                 val url = URL(configUrl)
                 val conn = url.openConnection() as HttpURLConnection
@@ -111,12 +171,11 @@ class MainActivity : ComponentActivity() {
                             .putString("homeUrl", homeUrl)
                             .putString("panelHost", panelHost)
                             .apply()
-                        fetched = true
                     }
                 }
                 conn.disconnect()
             } catch (_: Exception) {
-                // нет сети или ошибка — используем сохранённый/дефолтный адрес
+                // используем сохранённый/дефолтный адрес
             }
 
             mainHandler.post {
@@ -124,9 +183,6 @@ class MainActivity : ComponentActivity() {
                     webView.loadUrl(homeUrl)
                 } else {
                     webView.restoreState(savedInstanceState)
-                }
-                if (!fetched) {
-                    // можно показать уведомление, если нужно
                 }
             }
         }
