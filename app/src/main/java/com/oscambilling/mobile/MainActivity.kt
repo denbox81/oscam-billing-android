@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
             // Настройки для компактного вида таблицы (как на 2-м скриншоте)
             useWideViewPort = true
             loadWithOverviewMode = true   // сжимать страницу под ширину экрана
-            textZoom = 80                 // уменьшить масштаб текста (подберите 75–90)
+            textZoom = 100                // стандартный масштаб текста (не уменьшать)
 
             builtInZoomControls = true
             displayZoomControls = false
