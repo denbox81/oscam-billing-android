@@ -105,6 +105,8 @@ class MainActivity : ComponentActivity() {
                         }
                     }, 700)
                 }
+                // ▼ Фикс поля даты: скрываем ДД.ММ.ГГГГ и открываем календарь по клику
+                view?.evaluateJavascript(getDateFixJs(), null)
             }
         }
 
@@ -260,6 +262,49 @@ class MainActivity : ComponentActivity() {
                 form.addEventListener('submit', saveNow);
                 var btn = document.querySelector('button[type="submit"], input[type="submit"], button');
                 if (btn) btn.addEventListener('click', saveNow);
+            })();
+        """.trimIndent()
+    }
+
+    // ▼ Фикс поля даты: скрываем ДД.ММ.ГГГГ и открываем календарь по клику
+    private fun getDateFixJs(): String {
+        return """
+            (function() {
+                if (window.__dateFixAdded) return;
+                window.__dateFixAdded = true;
+
+                var style = document.createElement('style');
+                style.innerHTML = '
+                    input[type="date"] {
+                        color: transparent;
+                    }
+                    input[type="date"]:focus,
+                    input[type="date"]:valid {
+                        color: #000;
+                    }
+                    input[type="date"]::-webkit-datetime-edit {
+                        color: transparent;
+                    }
+                    input[type="date"]:focus::-webkit-datetime-edit,
+                    input[type="date"]:valid::-webkit-datetime-edit {
+                        color: #000;
+                    }
+                ';
+                document.head.appendChild(style);
+
+                var dateInputs = document.querySelectorAll('input[type="date"]');
+                dateInputs.forEach(function(inp) {
+                    inp.addEventListener('click', function() {
+                        if (inp.showPicker) {
+                            try { inp.showPicker(); } catch(e) {}
+                        }
+                    });
+                    inp.addEventListener('focus', function() {
+                        if (inp.showPicker) {
+                            try { inp.showPicker(); } catch(e) {}
+                        }
+                    });
+                });
             })();
         """.trimIndent()
     }
