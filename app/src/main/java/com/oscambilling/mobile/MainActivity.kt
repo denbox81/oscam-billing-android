@@ -16,6 +16,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -34,8 +35,9 @@ class MainActivity : ComponentActivity() {
 
     private var homeUrl: String = defaultHomeUrl
     private var panelHost: String = defaultHost
-    private var savedLogin: String = ""
-    private var savedPass: String = ""
+
+    // Список сохранённых аккаунтов (логин + пароль)
+    private val savedAccounts = mutableListOf<Pair<String, String>>()
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,13 +46,13 @@ class MainActivity : ComponentActivity() {
         prefs = getSharedPreferences("oscam_prefs", MODE_PRIVATE)
         homeUrl = prefs.getString("homeUrl", defaultHomeUrl) ?: defaultHomeUrl
         panelHost = prefs.getString("panelHost", defaultHost) ?: defaultHost
-        savedLogin = prefs.getString("savedLogin", "") ?: ""
-        savedPass = prefs.getString("savedPass", "") ?: ""
+
+        loadSavedAccounts()
 
         webView = WebView(this)
         setContentView(webView)
 
-        // Мост для сохранения логина/пароля из JavaScript
+        // Мост для сохранения/получения логина и пароля из JavaScript
         webView.addJavascriptInterface(this, "AndroidBridge")
 
         CookieManager.getInstance().apply {
@@ -96,7 +98,7 @@ class MainActivity : ComponentActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 if (url != null && url.contains("login.php")) {
-                    view?.evaluateJavascript(getAutoFillJs(), null)
+                    view?.evaluateJavascript(getLoginHelperJs(), null)
                 }
                 view?.evaluateJavascript(getSaveListenerJs(), null)
             }
@@ -105,19 +107,121 @@ class MainActivity : ComponentActivity() {
         loadConfigAndStart(savedInstanceState)
     }
 
-    private fun getAutoFillJs(): String {
-        if (savedLogin.isEmpty() || savedPass.isEmpty()) return "void(0);"
+    // Загрузка списка сохранённых аккаунтов из SharedPreferences
+    private fun loadSavedAccounts() {
+        savedAccounts.clear()
+        val jsonStr = prefs.getString("savedAccounts", "[]") ?: "[]"
+        try {
+            val arr = JSONArray(jsonStr)
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val u = obj.optString("u", "")
+                val p = obj.optString("p", "")
+                if (u.isNotEmpty() && p.isNotEmpty()) {
+                    savedAccounts.add(u to p)
+                }
+            }
+        } catch (_: Exception) {
+            // если формат повреждён — начинаем с чистого списка
+        }
+    }
+
+    // Сохранение списка в SharedPreferences
+    private fun persistAccounts() {
+        val arr = JSONArray()
+        for ((u, p) in savedAccounts) {
+            val obj = JSONObject()
+            obj.put("u", u)
+            obj.put("p", p)
+            arr.put(obj)
+        }
+        prefs.edit().putString("savedAccounts", arr.toString()).apply()
+    }
+
+    // JS-код, который добавляет выпадающий список сохранённых логинов при фокусе на поле
+    private fun getLoginHelperJs(): String {
+        val accountsJson = JSONObject().apply {
+            val arr = JSONArray()
+            for ((u, p) in savedAccounts) {
+                val o = JSONObject()
+                o.put("u", u)
+                o.put("p", p)
+                arr.put(o)
+            }
+            put("accounts", arr)
+        }.toString()
+
         return """
             (function() {
+                var accounts = $accountsJson.accounts;
                 var u = document.querySelector('input[name="username"]');
                 var p = document.querySelector('input[name="password"]');
-                if (u && p) {
-                    u.value = '${escapeJs(savedLogin)}';
-                    p.value = '${escapeJs(savedPass)}';
-                    var btn = document.querySelector('button[type="submit"], input[type="submit"]');
-                    if (btn) {
-                        // btn.click(); // раскомментируйте, если нужен автоматический вход
+                if (!u || !p) return;
+
+                // Создаём контейнер для выпадающего списка
+                var dropdown = document.createElement('div');
+                dropdown.id = 'saved-accounts-dropdown';
+                dropdown.style.position = 'absolute';
+                dropdown.style.background = '#fff';
+                dropdown.style.border = '1px solid #ccc';
+                dropdown.style.borderRadius = '4px';
+                dropdown.style.boxShadow = '0 2px 8px rgba(0,0,0,0.2)';
+                dropdown.style.zIndex = '10000';
+                dropdown.style.display = 'none';
+                dropdown.style.maxHeight = '200px';
+                dropdown.style.overflowY = 'auto';
+                document.body.appendChild(dropdown);
+
+                function renderDropdown() {
+                    dropdown.innerHTML = '';
+                    if (accounts.length === 0) {
+                        dropdown.style.display = 'none';
+                        return;
                     }
+                    accounts.forEach(function(acc) {
+                        var item = document.createElement('div');
+                        item.textContent = acc.u;
+                        item.style.padding = '8px 12px';
+                        item.style.cursor = 'pointer';
+                        item.style.fontSize = '14px';
+                        item.style.borderBottom = '1px solid #eee';
+                        item.addEventListener('click', function() {
+                            u.value = acc.u;
+                            p.value = acc.p;
+                            dropdown.style.display = 'none';
+                        });
+                        item.addEventListener('mouseover', function() {
+                            item.style.background = '#f0f0f0';
+                        });
+                        item.addEventListener('mouseout', function() {
+                            item.style.background = '#fff';
+                        });
+                        dropdown.appendChild(item);
+                    });
+                }
+
+                function showDropdown() {
+                    renderDropdown();
+                    var rect = u.getBoundingClientRect();
+                    dropdown.style.left = rect.left + 'px';
+                    dropdown.style.top = (rect.bottom + 4) + 'px';
+                    dropdown.style.width = rect.width + 'px';
+                    dropdown.style.display = 'block';
+                }
+
+                u.addEventListener('focus', showDropdown);
+                u.addEventListener('click', showDropdown);
+
+                document.addEventListener('click', function(e) {
+                    if (e.target !== u && !dropdown.contains(e.target)) {
+                        dropdown.style.display = 'none';
+                    }
+                });
+
+                // Автозаполнение первого сохранённого аккаунта (если есть)
+                if (accounts.length > 0 && !u.value && !p.value) {
+                    u.value = accounts[0].u;
+                    p.value = accounts[0].p;
                 }
             })();
         """.trimIndent()
@@ -139,15 +243,17 @@ class MainActivity : ComponentActivity() {
         """.trimIndent()
     }
 
-    private fun escapeJs(s: String): String {
-        return s.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n")
-    }
-
     @JavascriptInterface
     fun saveCredentials(login: String, pass: String) {
-        savedLogin = login
-        savedPass = pass
-        prefs.edit().putString("savedLogin", login).putString("savedPass", pass).apply()
+        if (login.isEmpty() || pass.isEmpty()) return
+        // Удаляем старую запись с таким же логином (если есть)
+        savedAccounts.removeAll { it.first == login }
+        savedAccounts.add(0, login to pass) // добавляем в начало списка
+        // Ограничим список максимум 10 аккаунтами
+        while (savedAccounts.size > 10) {
+            savedAccounts.removeAt(savedAccounts.size - 1)
+        }
+        persistAccounts()
     }
 
     private fun loadConfigAndStart(savedInstanceState: Bundle?) {
