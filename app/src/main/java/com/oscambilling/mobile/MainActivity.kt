@@ -28,11 +28,11 @@ class MainActivity : ComponentActivity() {
     private lateinit var prefs: SharedPreferences
 
     private val configUrl =
-        "https://cdn.jsdelivr.net/gh/denbox81/oscam-billing-android@main/config.json"
+        "https://cdn.jsdelivr.net/gh/denbox81/ozum-billing-android@main/config.json"
 
     // ▼ Замените на ваш актуальный адрес панели (или оставьте — тогда возьмётся из config.json)
-    private val defaultHomeUrl = "http://45.12.214.115:5000/dealer_login"
-    private val defaultHost = "45.12.214.115"
+    private val defaultHomeUrl = "http://185.174.139.84:5000/dealer_login"
+    private val defaultHost = "185.174.139.84"
 
     private var homeUrl: String = defaultHomeUrl
     private var panelHost: String = defaultHost
