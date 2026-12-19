@@ -63,8 +63,12 @@ class MainActivity : ComponentActivity() {
             domStorageEnabled = true
             databaseEnabled = true
             loadsImagesAutomatically = true
+
+            // Настройки для компактного вида таблицы (как на 2-м скриншоте)
             useWideViewPort = true
-            loadWithOverviewMode = true
+            loadWithOverviewMode = true   // сжимать страницу под ширину экрана
+            textZoom = 80                 // уменьшить масштаб текста (подберите 75–90)
+
             builtInZoomControls = true
             displayZoomControls = false
             cacheMode = WebSettings.LOAD_DEFAULT
