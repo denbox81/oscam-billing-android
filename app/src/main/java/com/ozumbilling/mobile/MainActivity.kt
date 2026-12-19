@@ -2,6 +2,7 @@ package com.ozumbilling.mobile
 
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.app.DatePickerDialog
 import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Bundle
@@ -20,6 +21,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Calendar
 import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
@@ -105,7 +107,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }, 700)
                 }
-                // ▼ Фикс поля даты: скрываем ДД.ММ.ГГГГ и открываем календарь по клику
+                // ▼ Фикс поля даты: скрываем ДД.ММ.ГГГГ и открываем нативный календарь по клику
                 view?.evaluateJavascript(getDateFixJs(), null)
             }
         }
@@ -266,7 +268,7 @@ class MainActivity : ComponentActivity() {
         """.trimIndent()
     }
 
-    // ▼ Фикс поля даты: скрываем ДД.ММ.ГГГГ и открываем календарь по клику
+    // ▼ Фикс поля даты: поле readonly, текст прозрачный, клик открывает нативный DatePicker
     private fun getDateFixJs(): String {
         return """
             (function() {
@@ -276,37 +278,67 @@ class MainActivity : ComponentActivity() {
                 var style = document.createElement('style');
                 style.innerHTML = '
                     input[type="date"] {
-                        color: transparent;
-                    }
-                    input[type="date"]:focus,
-                    input[type="date"]:valid {
-                        color: #000;
+                        color: transparent !important;
+                        caret-color: transparent !important;
                     }
                     input[type="date"]::-webkit-datetime-edit {
-                        color: transparent;
+                        color: transparent !important;
                     }
-                    input[type="date"]:focus::-webkit-datetime-edit,
-                    input[type="date"]:valid::-webkit-datetime-edit {
-                        color: #000;
+                    input[type="date"].has-value {
+                        color: #000 !important;
+                    }
+                    input[type="date"].has-value::-webkit-datetime-edit {
+                        color: #000 !important;
                     }
                 ';
                 document.head.appendChild(style);
 
                 var dateInputs = document.querySelectorAll('input[type="date"]');
                 dateInputs.forEach(function(inp) {
-                    inp.addEventListener('click', function() {
-                        if (inp.showPicker) {
-                            try { inp.showPicker(); } catch(e) {}
-                        }
+                    inp.setAttribute('readonly', 'readonly');
+                    inp.addEventListener('click', function(e) {
+                        e.preventDefault();
+                        AndroidBridge.openDatePicker();
                     });
-                    inp.addEventListener('focus', function() {
-                        if (inp.showPicker) {
-                            try { inp.showPicker(); } catch(e) {}
-                        }
+                    inp.addEventListener('focus', function(e) {
+                        e.preventDefault();
+                        AndroidBridge.openDatePicker();
                     });
                 });
             })();
         """.trimIndent()
+    }
+
+    // ▼ Нативный DatePickerDialog
+    @JavascriptInterface
+    fun openDatePicker() {
+        runOnUiThread {
+            val cal = Calendar.getInstance()
+            // Можно задать минимальную дату (завтра), если нужно:
+            // cal.add(Calendar.DAY_OF_MONTH, 1)
+
+            val dialog = DatePickerDialog(
+                this,
+                { _, year, month, dayOfMonth ->
+                    val dateStr = String.format("%04d-%02d-%02d", year, month + 1, dayOfMonth)
+                    val js = """
+                        (function() {
+                            var inp = document.querySelector('input[type="date"]');
+                            if (inp) {
+                                inp.value = '$dateStr';
+                                inp.classList.add('has-value');
+                                inp.dispatchEvent(new Event('change', { bubbles: true }));
+                            }
+                        })();
+                    """.trimIndent()
+                    webView.evaluateJavascript(js, null)
+                },
+                cal.get(Calendar.YEAR),
+                cal.get(Calendar.MONTH),
+                cal.get(Calendar.DAY_OF_MONTH)
+            )
+            dialog.show()
+        }
     }
 
     private fun escapeJs(s: String): String {
