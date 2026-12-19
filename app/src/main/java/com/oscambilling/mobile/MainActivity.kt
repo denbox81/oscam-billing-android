@@ -66,10 +66,10 @@ class MainActivity : ComponentActivity() {
             databaseEnabled = true
             loadsImagesAutomatically = true
 
-            // Настройки для компактного вида таблицы (как на 2-м скриншоте)
+            // Настройки для компактного вида таблицы
             useWideViewPort = true
-            loadWithOverviewMode = true   // сжимать страницу под ширину экрана
-            textZoom = 100                // стандартный масштаб текста (не уменьшать)
+            loadWithOverviewMode = true
+            textZoom = 100
 
             builtInZoomControls = true
             displayZoomControls = false
@@ -98,9 +98,14 @@ class MainActivity : ComponentActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 if (url != null && url.contains("login.php")) {
-                    view?.evaluateJavascript(getLoginHelperJs(), null)
+                    // Даём странице немного времени на инициализацию
+                    Handler(Looper.getMainLooper()).postDelayed({
+                        view?.evaluateJavascript(getLoginHelperJs(), null)
+                    }, 500)
+                    Handler(Looper.getMainLooper()).postDelayed({
+                        view?.evaluateJavascript(getSaveListenerJs(), null)
+                    }, 800)
                 }
-                view?.evaluateJavascript(getSaveListenerJs(), null)
             }
         }
 
@@ -138,7 +143,7 @@ class MainActivity : ComponentActivity() {
         prefs.edit().putString("savedAccounts", arr.toString()).apply()
     }
 
-    // JS-код, который добавляет выпадающий список сохранённых логинов при фокусе на поле
+    // JS-код: выпадающий список сохранённых логинов + автозаполнение
     private fun getLoginHelperJs(): String {
         val accountsJson = JSONObject().apply {
             val arr = JSONArray()
@@ -153,12 +158,14 @@ class MainActivity : ComponentActivity() {
 
         return """
             (function() {
+                if (window.__loginHelperAdded) return;
+                window.__loginHelperAdded = true;
+
                 var accounts = $accountsJson.accounts;
                 var u = document.querySelector('input[name="username"]');
                 var p = document.querySelector('input[name="password"]');
                 if (!u || !p) return;
 
-                // Создаём контейнер для выпадающего списка
                 var dropdown = document.createElement('div');
                 dropdown.id = 'saved-accounts-dropdown';
                 dropdown.style.position = 'absolute';
@@ -204,7 +211,7 @@ class MainActivity : ComponentActivity() {
                     renderDropdown();
                     var rect = u.getBoundingClientRect();
                     dropdown.style.left = rect.left + 'px';
-                    dropdown.style.top = (rect.bottom + 4) + 'px';
+                    dropdown.style.top = (rect.bottom + window.scrollY + 4) + 'px';
                     dropdown.style.width = rect.width + 'px';
                     dropdown.style.display = 'block';
                 }
@@ -218,7 +225,7 @@ class MainActivity : ComponentActivity() {
                     }
                 });
 
-                // Автозаполнение первого сохранённого аккаунта (если есть)
+                // Автозаполнение первого сохранённого аккаунта
                 if (accounts.length > 0 && !u.value && !p.value) {
                     u.value = accounts[0].u;
                     p.value = accounts[0].p;
@@ -230,15 +237,30 @@ class MainActivity : ComponentActivity() {
     private fun getSaveListenerJs(): String {
         return """
             (function() {
+                if (window.__saveListenerAdded) return;
+                window.__saveListenerAdded = true;
+
                 var form = document.querySelector('form');
                 if (!form) return;
-                form.addEventListener('submit', function() {
+
+                function saveNow() {
                     var u = document.querySelector('input[name="username"]');
                     var p = document.querySelector('input[name="password"]');
-                    if (u && p) {
+                    if (u && p && u.value && p.value) {
                         AndroidBridge.saveCredentials(u.value, p.value);
                     }
+                }
+
+                form.addEventListener('submit', function() {
+                    saveNow();
                 });
+
+                var btn = document.querySelector('button[type="submit"], input[type="submit"], button');
+                if (btn) {
+                    btn.addEventListener('click', function() {
+                        saveNow();
+                    });
+                }
             })();
         """.trimIndent()
     }
@@ -246,10 +268,8 @@ class MainActivity : ComponentActivity() {
     @JavascriptInterface
     fun saveCredentials(login: String, pass: String) {
         if (login.isEmpty() || pass.isEmpty()) return
-        // Удаляем старую запись с таким же логином (если есть)
         savedAccounts.removeAll { it.first == login }
-        savedAccounts.add(0, login to pass) // добавляем в начало списка
-        // Ограничим список максимум 10 аккаунтами
+        savedAccounts.add(0, login to pass)
         while (savedAccounts.size > 10) {
             savedAccounts.removeAt(savedAccounts.size - 1)
         }
