@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "OSCamBillingAndroid"
+rootProject.name = "OzumBillingAndroid"
 include(":app")
