@@ -268,42 +268,29 @@ class MainActivity : ComponentActivity() {
         """.trimIndent()
     }
 
-    // ▼ Фикс поля даты: поле readonly, текст прозрачный, клик открывает нативный DatePicker
+    // ▼ Фикс поля даты: делаем поле текстовым (чтобы WebView не рисовал ДД.ММ.ГГГГ),
+    //    клик открывает нативный DatePicker
     private fun getDateFixJs(): String {
         return """
             (function() {
                 if (window.__dateFixAdded) return;
                 window.__dateFixAdded = true;
 
-                var style = document.createElement('style');
-                style.innerHTML = '
-                    input[type="date"] {
-                        color: transparent !important;
-                        caret-color: transparent !important;
-                    }
-                    input[type="date"]::-webkit-datetime-edit {
-                        color: transparent !important;
-                    }
-                    input[type="date"].has-value {
-                        color: #000 !important;
-                    }
-                    input[type="date"].has-value::-webkit-datetime-edit {
-                        color: #000 !important;
-                    }
-                ';
-                document.head.appendChild(style);
-
                 var dateInputs = document.querySelectorAll('input[type="date"]');
                 dateInputs.forEach(function(inp) {
+                    inp.type = 'text';
                     inp.setAttribute('readonly', 'readonly');
-                    inp.addEventListener('click', function(e) {
+                    inp.setAttribute('placeholder', '');
+                    inp.style.color = '#000';
+
+                    inp.addEventListener('mousedown', function(e) {
                         e.preventDefault();
                         AndroidBridge.openDatePicker();
                     });
-                    inp.addEventListener('focus', function(e) {
+                    inp.addEventListener('touchstart', function(e) {
                         e.preventDefault();
                         AndroidBridge.openDatePicker();
-                    });
+                    }, { passive: false });
                 });
             })();
         """.trimIndent()
@@ -314,8 +301,6 @@ class MainActivity : ComponentActivity() {
     fun openDatePicker() {
         runOnUiThread {
             val cal = Calendar.getInstance()
-            // Можно задать минимальную дату (завтра), если нужно:
-            // cal.add(Calendar.DAY_OF_MONTH, 1)
 
             val dialog = DatePickerDialog(
                 this,
@@ -323,11 +308,11 @@ class MainActivity : ComponentActivity() {
                     val dateStr = String.format("%04d-%02d-%02d", year, month + 1, dayOfMonth)
                     val js = """
                         (function() {
-                            var inp = document.querySelector('input[type="date"]');
+                            var inp = document.querySelector('input[name="expiry_date"]');
                             if (inp) {
                                 inp.value = '$dateStr';
-                                inp.classList.add('has-value');
                                 inp.dispatchEvent(new Event('change', { bubbles: true }));
+                                inp.blur();
                             }
                         })();
                     """.trimIndent()
