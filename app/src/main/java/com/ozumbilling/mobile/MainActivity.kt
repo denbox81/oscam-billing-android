@@ -1,4 +1,4 @@
-package com.oscambilling.mobile
+package com.ozumbilling.mobile
 
 import android.annotation.SuppressLint
 import android.app.AlertDialog
