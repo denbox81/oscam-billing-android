@@ -30,7 +30,8 @@ class MainActivity : ComponentActivity() {
     private val configUrl =
         "https://cdn.jsdelivr.net/gh/denbox81/oscam-billing-android@main/config.json"
 
-    private val defaultHomeUrl = "http://45.12.214.115:998/login.php"
+    // ▼ Замените на ваш актуальный адрес панели (или оставьте — тогда возьмётся из config.json)
+    private val defaultHomeUrl = "http://45.12.214.115:5000/dealer_login"
     private val defaultHost = "45.12.214.115"
 
     private var homeUrl: String = defaultHomeUrl
@@ -93,11 +94,11 @@ class MainActivity : ComponentActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                if (url != null && url.contains("login.php")) {
+                // ▼ Исправлено: теперь срабатывает и на dealer_login
+                if (url != null && (url.contains("dealer_login") || url.contains("login"))) {
                     Handler(Looper.getMainLooper()).postDelayed({
                         view?.evaluateJavascript(getLoginHelperJs(), null)
                         view?.evaluateJavascript(getSaveListenerJs(), null)
-                        // Если есть сохранённые аккаунты — предложим выбрать нативно
                         if (!autoFillAttempted && savedAccounts.isNotEmpty()) {
                             autoFillAttempted = true
                             showAccountChooser()
