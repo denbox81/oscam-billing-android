@@ -1,9 +1,9 @@
 package com.oscambilling.mobile
 
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.SharedPreferences
-import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -36,8 +36,8 @@ class MainActivity : ComponentActivity() {
     private var homeUrl: String = defaultHomeUrl
     private var panelHost: String = defaultHost
 
-    // Список сохранённых аккаунтов (логин + пароль)
     private val savedAccounts = mutableListOf<Pair<String, String>>()
+    private var autoFillAttempted = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,7 +52,6 @@ class MainActivity : ComponentActivity() {
         webView = WebView(this)
         setContentView(webView)
 
-        // Мост для сохранения/получения логина и пароля из JavaScript
         webView.addJavascriptInterface(this, "AndroidBridge")
 
         CookieManager.getInstance().apply {
@@ -65,12 +64,9 @@ class MainActivity : ComponentActivity() {
             domStorageEnabled = true
             databaseEnabled = true
             loadsImagesAutomatically = true
-
-            // Настройки для компактного вида таблицы
             useWideViewPort = true
             loadWithOverviewMode = true
             textZoom = 100
-
             builtInZoomControls = true
             displayZoomControls = false
             cacheMode = WebSettings.LOAD_DEFAULT
@@ -98,13 +94,15 @@ class MainActivity : ComponentActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 if (url != null && url.contains("login.php")) {
-                    // Даём странице немного времени на инициализацию
                     Handler(Looper.getMainLooper()).postDelayed({
                         view?.evaluateJavascript(getLoginHelperJs(), null)
-                    }, 500)
-                    Handler(Looper.getMainLooper()).postDelayed({
                         view?.evaluateJavascript(getSaveListenerJs(), null)
-                    }, 800)
+                        // Если есть сохранённые аккаунты — предложим выбрать нативно
+                        if (!autoFillAttempted && savedAccounts.isNotEmpty()) {
+                            autoFillAttempted = true
+                            showAccountChooser()
+                        }
+                    }, 700)
                 }
             }
         }
@@ -112,7 +110,32 @@ class MainActivity : ComponentActivity() {
         loadConfigAndStart(savedInstanceState)
     }
 
-    // Загрузка списка сохранённых аккаунтов из SharedPreferences
+    private fun showAccountChooser() {
+        val items = savedAccounts.map { it.first }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Выберите сохранённый логин")
+            .setItems(items) { _, which ->
+                val acc = savedAccounts[which]
+                fillLogin(acc.first, acc.second)
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun fillLogin(login: String, pass: String) {
+        val js = """
+            (function() {
+                var u = document.querySelector('input[name="username"]');
+                var p = document.querySelector('input[name="password"]');
+                if (u && p) {
+                    u.value = '${escapeJs(login)}';
+                    p.value = '${escapeJs(pass)}';
+                }
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(js, null)
+    }
+
     private fun loadSavedAccounts() {
         savedAccounts.clear()
         val jsonStr = prefs.getString("savedAccounts", "[]") ?: "[]"
@@ -126,12 +149,9 @@ class MainActivity : ComponentActivity() {
                     savedAccounts.add(u to p)
                 }
             }
-        } catch (_: Exception) {
-            // если формат повреждён — начинаем с чистого списка
-        }
+        } catch (_: Exception) {}
     }
 
-    // Сохранение списка в SharedPreferences
     private fun persistAccounts() {
         val arr = JSONArray()
         for ((u, p) in savedAccounts) {
@@ -143,7 +163,6 @@ class MainActivity : ComponentActivity() {
         prefs.edit().putString("savedAccounts", arr.toString()).apply()
     }
 
-    // JS-код: выпадающий список сохранённых логинов + автозаполнение
     private fun getLoginHelperJs(): String {
         val accountsJson = JSONObject().apply {
             val arr = JSONArray()
@@ -160,7 +179,6 @@ class MainActivity : ComponentActivity() {
             (function() {
                 if (window.__loginHelperAdded) return;
                 window.__loginHelperAdded = true;
-
                 var accounts = $accountsJson.accounts;
                 var u = document.querySelector('input[name="username"]');
                 var p = document.querySelector('input[name="password"]');
@@ -197,12 +215,6 @@ class MainActivity : ComponentActivity() {
                             p.value = acc.p;
                             dropdown.style.display = 'none';
                         });
-                        item.addEventListener('mouseover', function() {
-                            item.style.background = '#f0f0f0';
-                        });
-                        item.addEventListener('mouseout', function() {
-                            item.style.background = '#fff';
-                        });
                         dropdown.appendChild(item);
                     });
                 }
@@ -224,12 +236,6 @@ class MainActivity : ComponentActivity() {
                         dropdown.style.display = 'none';
                     }
                 });
-
-                // Автозаполнение первого сохранённого аккаунта
-                if (accounts.length > 0 && !u.value && !p.value) {
-                    u.value = accounts[0].u;
-                    p.value = accounts[0].p;
-                }
             })();
         """.trimIndent()
     }
@@ -239,7 +245,6 @@ class MainActivity : ComponentActivity() {
             (function() {
                 if (window.__saveListenerAdded) return;
                 window.__saveListenerAdded = true;
-
                 var form = document.querySelector('form');
                 if (!form) return;
 
@@ -251,18 +256,15 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                form.addEventListener('submit', function() {
-                    saveNow();
-                });
-
+                form.addEventListener('submit', saveNow);
                 var btn = document.querySelector('button[type="submit"], input[type="submit"], button');
-                if (btn) {
-                    btn.addEventListener('click', function() {
-                        saveNow();
-                    });
-                }
+                if (btn) btn.addEventListener('click', saveNow);
             })();
         """.trimIndent()
+    }
+
+    private fun escapeJs(s: String): String {
+        return s.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n")
     }
 
     @JavascriptInterface
@@ -304,9 +306,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 conn.disconnect()
-            } catch (_: Exception) {
-                // используем сохранённый/дефолтный адрес
-            }
+            } catch (_: Exception) {}
 
             mainHandler.post {
                 if (savedInstanceState == null) {
