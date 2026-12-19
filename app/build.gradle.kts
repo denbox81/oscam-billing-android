@@ -1,36 +1,51 @@
-plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
-}
+name: Ozum Billing APK
 
-android {
-    namespace = "com.ozumbilling.mobile"
-    compileSdk = 35
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
 
-    defaultConfig {
-        applicationId = "com.ozumbilling.mobile"
-        minSdk = 23
-        targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
-    }
+permissions:
+  contents: read
 
-    buildTypes {
-        release {
-            isMinifyEnabled = false
-        }
-    }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-}
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
 
-dependencies {
-    implementation("androidx.activity:activity-ktx:1.9.3")
-}
+      - name: Setup Gradle 8.9
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.9'
+
+      - name: Install Android SDK components
+        run: |
+          SDKMANAGER=$(find /usr/local/lib/android/sdk -name sdkmanager | head -n 1)
+          echo "Using sdkmanager at: $SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root=$ANDROID_HOME --licenses || true
+          "$SDKMANAGER" --sdk_root=$ANDROID_HOME "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Build debug APK
+        run: gradle assembleDebug
+
+      - name: Rename APK
+        run: mv app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/Billing.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: OSCam-Billing-APK
+          path: app/build/outputs/apk/debug/Billing.apk
+          if-no-files-found: error
