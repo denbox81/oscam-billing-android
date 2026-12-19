@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.oscambilling.mobile"
+    namespace = "com.ozumbilling.mobile"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.oscambilling.mobile"
+        applicationId = "com.ozumbilling.mobile"
         minSdk = 23
         targetSdk = 35
         versionCode = 1
